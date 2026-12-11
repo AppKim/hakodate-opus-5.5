@@ -47,8 +47,14 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:poin
   transition:height .25s ease;-webkit-mask-image:-webkit-radial-gradient(white,black)}
 .mapbox iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;pointer-events:none}
 .mapbox.interactive iframe{pointer-events:auto}
+.shield{position:absolute;inset:0;z-index:2}
+.mapbox.interactive .shield,.mapbox.collapsed .shield{display:none}
+.toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:4;background:rgba(15,34,56,.9);color:#fff;
+  font-size:12px;font-weight:600;padding:7px 12px;border-radius:999px;white-space:nowrap;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
 .mapbox.interactive{box-shadow:0 0 0 2px var(--lamp)}
-.nokey{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;
+.nokey[hidden]{display:none}
+.nokey:not([hidden]){position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;
   padding:20px;font-size:13px;line-height:1.6;color:var(--sub);border:1.5px dashed #c7d0dc;border-radius:16px}
 .mapctrl{position:absolute;top:8px;right:8px;display:flex;flex-direction:column;gap:6px;z-index:3}
 .mapctrl button{width:34px;height:34px;border-radius:10px;background:rgba(255,255,255,.95);
@@ -139,12 +145,17 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:poin
         <button id="btnInteract" class="hide-c" aria-label="interact">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11V5a1.5 1.5 0 0 1 3 0v5"/><path d="M12 10V4a1.5 1.5 0 0 1 3 0v6"/><path d="M15 10V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a6 6 0 0 1-4.7-2.3L4 14.5a1.6 1.6 0 0 1 2.4-2L9 15"/></svg>
         </button>
+        <button id="btnOpen" class="hide-c" aria-label="open in google maps">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+        </button>
         <button id="btnCollapse" aria-label="collapse">
           <svg id="icoCollapse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>
         </button>
       </div>
       <iframe id="map" title="map" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
       <div class="nokey" id="nokey" hidden></div>
+      <div class="shield" id="shield"></div>
+      <div class="toast" id="toast"></div>
     </div>
   </section>
 
@@ -202,7 +213,7 @@ const T = {
       noKey:"index.html 맨 아래 스크립트의 MAPS_API_KEY에<br>Google Maps Embed API 키를 넣으면 지도가 표시돼요.",
       shTitle:"집 주소 설정",shDesc:"이 아이폰의 브라우저에만 저장되고, 페이지(GitHub)에는 올라가지 않아요. 길찾기 버튼에서만 사용됩니다.",
       shPh:"예: 집 주소 또는 장소명",save:"저장",cancel:"닫기",del:"삭제",
-      dayRouteLbl:"전체 동선",
+      dayRouteLbl:"전체 동선",openG:"구글맵에서 열기",hintLock:"✋ 버튼을 누르면 지도를 움직일 수 있어요",hintOn:"지도 조작 켜짐",hintOff:"지도 고정됨",
       days:["12/17","12/18","12/19"],dows:["목","금","토"]},
   ja:{meta:"2026.12.17(木) – 12.19(土) · 2名",
       route:"1日の全ルート",interact:"地図を操作",locked:"地図を固定",collapse:"地図をたたむ",expand:"地図を開く",
@@ -211,7 +222,7 @@ const T = {
       noKey:"index.html 下部スクリプトの MAPS_API_KEY に<br>Google Maps Embed API キーを入れると地図が表示されます。",
       shTitle:"自宅住所の設定",shDesc:"このiPhoneのブラウザにのみ保存され、ページ(GitHub)には含まれません。経路ボタンでのみ使います。",
       shPh:"例:自宅住所または場所名",save:"保存",cancel:"閉じる",del:"削除",
-      dayRouteLbl:"全ルート",
+      dayRouteLbl:"全ルート",openG:"Googleマップで開く",hintLock:"✋ボタンを押すと地図を操作できます",hintOff:"地図を固定しました",hintOn:"地図の操作オン",
       days:["12/17","12/18","12/19"],dows:["木","金","土"]}
 };
 
@@ -357,7 +368,7 @@ const store = {
 let lang = store.get("hk_lang")==="ja" ? "ja" : "ko";
 let day = (()=>{const d=new Date(),m=d.getMonth()+1,dd=d.getDate(),y=d.getFullYear();
   if(y===2026&&m===12&&dd===18)return 1; if(y===2026&&m===12&&dd===19)return 2; return 0;})();
-let interactive=false, collapsed=false, active=null;
+let interactive=!!(window.matchMedia&&matchMedia("(hover:hover) and (pointer:fine)").matches), collapsed=false, active=null, curSpec=null;
 
 const $=(id)=>document.getElementById(id);
 const tt=(o)=>o?(o[lang]||o.ko):"";
@@ -376,6 +387,7 @@ function embedUrl(spec){
   return u;
 }
 function showMap(spec,label){
+  curSpec=spec;
   $("mappill").textContent=label||"";
   const keyOk = MAPS_API_KEY && MAPS_API_KEY!=="YOUR_API_KEY";
   $("nokey").hidden = keyOk; $("map").style.display = keyOk?"":"none";
@@ -397,6 +409,16 @@ function setInteractive(v){
   $("btnInteract").title = v?T[lang].locked:T[lang].interact;
 }
 
+let toastT;
+function toast(msg){const el=$("toast");el.textContent=msg;el.classList.add("show");clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove("show"),1800)}
+function gmapsFor(spec){
+  if(!spec) return null;
+  if(spec.mode==="place"||spec.travel==="flying")
+    return "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(spec.mode==="place"?spec.q:spec.d);
+  let u="https://www.google.com/maps/dir/?api=1&origin="+encodeURIComponent(spec.o)+"&destination="+encodeURIComponent(spec.d)+"&travelmode="+spec.travel;
+  if(spec.wp&&spec.wp.length&&spec.travel!=="transit") u+="&waypoints="+spec.wp.map(encodeURIComponent).join("%7C");
+  return u;
+}
 /* ── google maps app links (home stored only on this device) ── */
 function gmaps(origin,dest){
   let u="https://www.google.com/maps/dir/?api=1&travelmode=transit&destination="+encodeURIComponent(dest);
@@ -420,7 +442,7 @@ function render(){
   const t=T[lang]; document.documentElement.lang=lang;
   $("meta").textContent=t.meta;
   $("lang-ko").classList.toggle("on",lang==="ko"); $("lang-ja").classList.toggle("on",lang==="ja");
-  $("btnRoute").title=t.route; setInteractive(interactive); setCollapsed(collapsed);
+  $("btnRoute").title=t.route; $("btnOpen").title=t.openG; setInteractive(interactive); setCollapsed(collapsed);
 
   $("tabs").innerHTML=DAYS.map((d,i)=>`<button class="${i===day?"on":""}" data-day="${i}"><b>${t.days[i]}</b><span>(${t.dows[i]}) Day ${i+1}</span></button>`).join("");
 
@@ -478,7 +500,9 @@ document.addEventListener("click",(e)=>{
   if(b.dataset.go==="home"){goHome();return}
 });
 $("btnRoute").onclick=(e)=>{e.stopPropagation();showDayRoute()};
-$("btnInteract").onclick=(e)=>{e.stopPropagation();setInteractive(!interactive)};
+$("btnInteract").onclick=(e)=>{e.stopPropagation();setInteractive(!interactive);toast(interactive?T[lang].hintOn:T[lang].hintOff)};
+$("btnOpen").onclick=(e)=>{e.stopPropagation();const u=gmapsFor(curSpec);if(u)window.open(u,"_blank","noopener")};
+$("shield").onclick=(e)=>{e.stopPropagation();toast(T[lang].hintLock)};
 $("btnCollapse").onclick=(e)=>{e.stopPropagation();setCollapsed(!collapsed)};
 $("homeBtn").onclick=(e)=>{e.stopPropagation();openHome()};
 $("sh-cancel").onclick=(e)=>{e.stopPropagation();closeHome()};
